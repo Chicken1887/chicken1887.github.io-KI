@@ -3,6 +3,7 @@ import { liste, hole, wert } from './store.js';
 import { konto } from './konto.js';
 import { eingeladen, zugang } from './gast.js';
 import { useQuelle, kalenderAbo, untisApp, bfv, ferien } from './quellen.js';
+import { btv } from './btv.js';
 import { heute, plus, wtag, abstand, minuten, datum, montag, kw, jetzt, uhr } from './zeit.js';
 
 export const fach = (id) => (id && hole('faecher', id)) || null;
@@ -25,7 +26,7 @@ export function useAbos() {
   const l = wert('kalender', []).filter((k) => k.an !== false);
   return useQuelle(l.length ? 'abos:' + l.map((k) => k.id + k.url).join() : null, async () => { const r = await Promise.allSettled(l.map((k) => kalenderAbo(k.url))); if (r.every((x) => x.status === 'rejected')) throw r[0].reason; return r.flatMap((x, i) => (x.status === 'fulfilled' ? x.value.map((e) => ({ ...e, kal: l[i].id, farbe: l[i].farbe, kn: l[i].name })) : [])); }, { alle: 900, titel: 'Kalender-Abos' });
 }
-/* ---------- Hauptsportart. Nur Fußball hat den automatischen Spielplan vom BFV, alles andere wird selbst eingetragen ---------- */
+/* ---------- Hauptsportart. Fußball (BFV) und Tennis (BTV) haben einen automatischen Spielplan, alles andere wird selbst eingetragen ---------- */
 export const SPORTARTEN = ['Fußball', 'Tennis', 'Joggen', 'Basketball', 'Handball', 'Volleyball', 'Tischtennis', 'Badminton', 'Hockey', 'Eishockey', 'Schwimmen', 'Radfahren', 'Leichtathletik', 'Turnen', 'Klettern', 'Ski'];
 export const sportart = () => wert('sportart', 'Sport');
 const RENNEN = ['Joggen', 'Schwimmen', 'Radfahren', 'Leichtathletik', 'Turnen', 'Klettern', 'Ski'];
@@ -34,6 +35,7 @@ export const wettTitel = (x) => (x.gegner ? `${x.sport} gegen ${x.gegner}` : x.t
 /* Nächstes Spiel aus Spielplan und eigenen Einträgen: { tag, zeit, t, s } */
 export const naechstes = (kal) => [...(kal.spiel.d?.spiele || []).filter((s) => !s.erg).map((s) => ({ tag: s.tag, zeit: s.zeit, t: s.daheim ? 'gegen ' + s.gast : 'bei ' + s.heim, links: s.heim, rechts: s.gast })), ...liste('wettkampf').filter((x) => !x.aus && !x.erg && !x.platz && x.sport === sportart()).map((x) => ({ tag: x.tag, zeit: x.zeit, t: x.gegner ? 'gegen ' + x.gegner : x.t, links: x.gegner ? 'Du' : '', rechts: x.gegner || x.t }))].filter((x) => x.tag >= heute()).sort((a, b) => (a.tag + a.zeit < b.tag + b.zeit ? -1 : 1))[0];
 export const useBfv = () => { const t = sportart() === 'Fußball' ? wert('bfv', '') : ''; return useQuelle(t ? 'bfv:' + t : null, () => bfv(t), { alle: 1800, titel: 'Spielplan (BFV)' }); };
+export const useBtv = () => { const l = sportart() === 'Tennis' ? wert('btv', []) : []; return useQuelle(l.length ? 'btv:' + l.map((x) => x.g + x.n).join('|') : null, () => btv(l), { alle: 3600, titel: 'Spielplan (BTV)' }); };
 
 /* Unterricht an einem Tag: aus Untis, sonst aus dem eigenen Stundenplan. Beides zusammen zeigt Ausfälle und Änderungen */
 export const woche = (tag) => (kw(tag) % 2 ? 'A' : 'B');
@@ -64,7 +66,7 @@ export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'
 
 /* Quellen einmal holen, danach beliebig viele Tage abfragen */
 export function useKalender() {
-  const untis = useUntis(), abos = useAbos(), spiel = useBfv(), fer = useFerien();
+  const untis = useUntis(), abos = useAbos(), bfv_ = useBfv(), btv_ = useBtv(), spiel = sportart() === 'Tennis' ? btv_ : bfv_, fer = useFerien();
   return {
     untis, abos, spiel, fer,
     tag(tag, o = {}) {
@@ -80,7 +82,7 @@ export function useKalender() {
       liste('termine').filter((t) => terminAm(t, tag)).forEach((t) => l.push({ ...t, art: t.art === 'geburtstag' ? 'geburtstag' : 'termin', ganz: !t.von, tag, ref: t.id, ...(t.art === 'geburtstag' && t.jahr ? { zusatz: `wird ${+tag.slice(0, 4) - t.jahr}` } : {}) }));
       (abos.d || []).filter((e) => tag >= e.tag && tag <= (e.bisTag || e.tag) && !e.weg).forEach((e) => l.push({ ...e, art: 'abo', ganz: !e.von, tag }));
       liste('wettkampf').filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'spiel', id: x.id, eigen: x.id, tag, von: x.zeit, bis: x.zeit ? uhr(new Date(datum(tag, x.zeit).getTime() + 90 * 6e4)) : '', ganz: !x.zeit, t: wettTitel(x), ort: x.ort, zusatz: x.erg || x.art }));
-      (spiel.d?.spiele || []).filter((s) => s.tag === tag).forEach((s) => l.push({ art: 'spiel', id: s.id, tag, von: s.zeit, bis: s.zeit ? uhr(new Date(datum(tag, s.zeit).getTime() + 105 * 6e4)) : '', t: `${s.heim} – ${s.gast}`, zusatz: s.erg ? s.erg.join(':') : s.art, s }));
+      (spiel.d?.spiele || []).filter((s) => s.tag === tag).forEach((s) => l.push({ art: 'spiel', id: s.id, tag, von: s.zeit, bis: s.zeit ? uhr(new Date(datum(tag, s.zeit).getTime() + (sportart() === 'Tennis' ? 240 : 105) * 6e4)) : '', t: `${s.heim} – ${s.gast}`, zusatz: s.erg ? s.erg.join(':') : s.art, s }));
       liste('plan').filter((p) => (p.tag ? p.tag === tag : p.wt === wtag(tag)) && (!p.ab || tag >= p.ab)).forEach((p) => l.push({ ...p, art: 'training', ref: p.id, id: p.id + tag, tag, bis: p.bis || (p.von && p.min ? uhr(new Date(datum(tag, p.von).getTime() + p.min * 6e4)) : ''), ganz: !p.von }));
       liste('pruefungen').forEach((p) => { if (p.tag === tag) l.push({ art: 'pruefung', id: p.id, ref: p.id, tag, t: `${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`.trim(), zusatz: p.t, farbe: fachFarbe(p.fach), ganz: !p.von, von: p.von }); (p.plan || []).filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'lernen', id: p.id + x.tag + x.t, ref: p.id, tag, t: x.t, zusatz: `${x.min} Min. ${fach(p.fach)?.name || ''}`, fertig: x.ok, ganz: true, farbe: fachFarbe(p.fach) })); });
       liste('aufgaben').filter((a) => a.faellig === tag).forEach((a) => l.push({ art: 'aufgabe', id: a.id, ref: a.id, tag, von: a.zeit, ganz: !a.zeit, t: a.t, fertig: !!a.fertig, zusatz: a.art === 'ha' ? `Hausaufgabe ${fach(a.fach)?.name || ''}` : '', farbe: a.fach ? fachFarbe(a.fach) : undefined }));

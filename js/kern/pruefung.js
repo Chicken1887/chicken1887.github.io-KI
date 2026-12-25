@@ -6,6 +6,7 @@ import { heute, plus, datum, abstand } from './zeit.js';
 import { konto } from './konto.js';
 import { untisWahl } from './plan.js';
 import { eingeladen } from './gast.js';
+import { btv } from './btv.js';
 import { workerStand, workerRuf } from './ki.js';
 import { wetter, abfahrten, bfv, kalenderAbo, nachrichten } from './quellen.js';
 
@@ -41,6 +42,7 @@ export async function pruefen() {
   if (ort) arbeit.push(dienst('wetter', 'Wetter', async () => { await wetter(ort); return `Daten für ${ort.name}`; }, ['heute', 'wetter']));
   if (F.some((f) => f.stop)) arbeit.push(dienst('bus', 'Busabfahrten', async () => { await abfahrten(F.find((f) => f.stop).stop); }, ['heute', 'bus']));
   if (T && wert('sportart', 'Sport') === 'Fußball') arbeit.push(dienst('bfv', 'Fußball beim BFV', async () => { const r = await bfv(T), l = r.spiele.at(-1); return l && l.tag < plus(heute(), -30) ? ['warn', 'Der Spielplan ist zu Ende. Trag die Adresse der neuen Saison ein.'] : `${r.spiele.length} Spiele`; }, ['sport', 'fussball'], 'Zur neuen Saison ändert sich die Adresse der Mannschaft.'));
+  if (wert('btv', []).length && wert('sportart', 'Sport') === 'Tennis' && st.version >= 6 && an) arbeit.push(dienst('btv', 'Tennis beim BTV', async () => { const r = await btv(wert('btv', [])), l = r.spiele.at(-1); return l && l.tag < plus(heute(), -60) ? ['warn', 'Der Spielplan ist zu Ende. Verbinde die Gruppe der neuen Saison.'] : `${r.spiele.length} Spieltage`; }, ['sport', 'fussball']));
   if (/^(https|webcals?):/.test(un) && st.version && an) arbeit.push(dienst('ical', 'WebUntis-Kalender', async () => { await kalenderAbo(un); }, VERB, 'Prüfe die Adresse.'));
   if (st.version >= 2 && an) K.forEach((k) => arbeit.push(dienst('k' + k.id, `Kalender ${k.name}`, async () => { await kalenderAbo(k.url); }, VERB, 'Prüfe, ob der Link noch gilt.')));
   arbeit.push(dienst('news', 'Nachrichten', async () => { await nachrichten(); }, ['heute', 'news']));

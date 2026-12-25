@@ -12,9 +12,9 @@ const Kachel = ({ i, t, x, an, tun }) => html`<button type="button" class="ekach
 const Mehr = ({ l, w, tun, name }) => { const [frei, sf] = useState(!!w && !l.includes(w)); return html`<div class="formular"><${Feld} name=${name}><${Wahl} value=${frei ? '*' : l.includes(w) ? w : ''} onChange=${(e) => { const x = e.target.value; sf(x === '*'); tun(x === '*' ? '' : x); }} optionen=${[['', 'Auswählen'], ...l.map((x) => [x, x]), ['*', 'Etwas anderes …']]} /><//>${frei && html`<${Feld} name="Eigener Name"><input maxlength="20" value=${w} onInput=${(e) => tun(e.target.value)} /><//>`}</div>`; };
 
 function Sport({ weiter }) {
-  const [s, ss] = useState(''), H = [['Fußball', 'goal', 'Spielplan, Tabelle, Gegner'], ['Tennis', 'trophy', 'Matches, Sätze, Bilanz'], ['Joggen', 'footprints', 'Kilometer, Tempo, Läufe']], ok = s.trim();
+  const [s, ss] = useState(''), H = [['Fußball', 'goal', 'Spielplan, Tabelle, Gegner'], ['Tennis', 'trophy', 'Spielplan, Tabelle, Matches'], ['Joggen', 'footprints', 'Kilometer, Tempo, Läufe']], ok = s.trim();
   return html`<h2>Welchen Sport machst du?</h2><div class="ekacheln">${H.map(([n, i, x]) => html`<${Kachel} i=${i} t=${n} x=${x} an=${s === n} tun=${() => ss(n)} />`)}</div><${Mehr} name="Oder ein anderer Sport" l=${SPORTARTEN.filter((x) => !H.some((h) => h[0] === x))} w=${H.some((h) => h[0] === s) ? '' : s} tun=${ss} />
-    ${s === 'Fußball' && html`<p class="leise">Spielst du in Bayern, kannst du danach deine Mannschaft vom BFV verbinden. Dann kommen Spielplan und Tabelle von selbst.</p>`}<${Weiter} ok=${ok} tun=${() => { setWert('sportart', ok); weiter(); }} />`;
+    ${s === 'Tennis' && html`<p class="leise">Spielst du in Bayern, kannst du danach deine Mannschaft vom BTV verbinden. Dann kommen Spieltage und Tabelle von selbst.</p>`}${s === 'Fußball' && html`<p class="leise">Spielst du in Bayern, kannst du danach deine Mannschaft vom BFV verbinden. Dann kommen Spielplan und Tabelle von selbst.</p>`}<${Weiter} ok=${ok} tun=${() => { setWert('sportart', ok); weiter(); }} />`;
 }
 function Musik({ weiter }) {
   const [s, ss] = useState(''), [n, sn] = useState('Anfänger'), H = [['Klavier', 'piano'], ['Gitarre', 'music'], ['Schlagzeug', 'drum'], ['Gesang', 'mic']], ok = s.trim();
