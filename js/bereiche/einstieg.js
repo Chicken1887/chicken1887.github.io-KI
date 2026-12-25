@@ -6,6 +6,7 @@ import { konto } from '../kern/konto.js';
 import { INSTRUMENTE } from '../kern/anpassen.js';
 import { Kopf } from '../app.js';
 import { OrtWahl, FensterDialog } from './heute.js';
+import { NameFeld } from './schach.js';
 import { PlanWahl } from './planwahl.js';
 export const fertig = (b) => !!wert('ein.' + b);
 const Kachel = ({ i, t, x, an, tun }) => html`<button type="button" class="ekachel" aria-pressed=${an} onClick=${tun}><${Icon} n=${i} g=${34} /><b>${t}</b>${x && html`<small>${x}</small>`}</button>`;
@@ -21,6 +22,7 @@ function Musik({ weiter }) {
   return html`<h2>Was spielst du?</h2><div class="ekacheln vier">${H.map(([x, i]) => html`<${Kachel} i=${i} t=${x} an=${s === x} tun=${() => ss(x)} />`)}</div><${Mehr} name="Oder ein anderes Instrument" l=${INSTRUMENTE.filter((x) => !H.some((h) => h[0] === x))} w=${H.some((h) => h[0] === s) ? '' : s} tun=${ss} />
     <div class="feld"><span>Wie weit bist du?</span><${Segment} name="Dein Stand" wert=${n} tun=${sn} optionen=${[['Anfänger', 'Anfang'], ['mittleres Niveau', 'Mittel'], ['fortgeschritten', 'Fortgeschritten']]} /></div><${Weiter} ok=${ok} tun=${() => { setWert('instrument', ok); setWert('niveau', n); weiter(); }} ohne=${() => { setWert('instrument', 'kein Instrument'); weiter(); }} text="Ich spiele nichts" />`;
 }
+const Schach = ({ weiter }) => html`<h2>Welches Konto bei Chess.com?</h2><p>Die Seite holt deine öffentlichen Partien und analysiert sie auf deinem Gerät. Ein Passwort brauchst du nicht.</p><${NameFeld} fertig=${weiter} /><${Weiter} ok tun=${weiter} />`;
 const Schule = ({ weiter }) => html`<h2>Welcher Stundenplan soll erscheinen?</h2><${PlanWahl} /><${Weiter} ok tun=${weiter} />`;
 function Heute({ weiter }) {
   const F = wert('bus', {}).fenster || [], W = [['bus', 'Bus und Bahn', 'bus'], ['wetter', 'Wetter', 'cloud-sun'], ['plan', 'Tagesplan', 'calendar'], ['todos', 'To-dos', 'list-todo'], ['news', 'Nachrichten', 'newspaper']], [aus, sa] = useState([]);
@@ -30,5 +32,5 @@ function Heute({ weiter }) {
     <${Weiter} ok tun=${() => { setWert('heuteKarten', { o: [], ...wert('heuteKarten', {}), aus }); weiter(); }} />`;
 }
 const Weiter = ({ ok, tun, ohne, text }) => html`<div class="finfuss"><${Knopf} art="haupt-k" i="check" disabled=${!ok} onClick=${tun}>Fertig<//>${ohne && html`<${Knopf} art="still" onClick=${ohne}>${text}<//>`}</div>`;
-const T = { heute: ['Heute', Heute], schule: ['Schule', Schule], musik: ['Musik', Musik], sport: ['Sport', Sport] };
+const T = { heute: ['Heute', Heute], schule: ['Schule', Schule], musik: ['Musik', Musik], sport: ['Sport', Sport], schach: ['Schach', Schach] };
 export default function Einstieg({ b }) { const [t, M] = T[b]; return html`<${Kopf} b=${b} titel=${t} /><div class="innen inhalt"><section class="karte einstieg"><${M} weiter=${() => { setWert('ein.' + b, 1); scrollTo(0, 0); }} /><p class="leise klein">Du kannst alles später ändern, unten auf jeder Seite mit „Seite anpassen“ oder in den Einstellungen.</p></section></div>`; }
