@@ -1,15 +1,15 @@
-/* Gesundheit: rechnet mit den Werten von Garmin oder eigenen Eingaben auf dem Gerät (eigener Normalbereich, Zusammenhänge zwischen den Bereichen) und schreibt einmal am Tag eine Auswertung mit Studien */
+/* Gesundheit: rechnet mit den Werten von Garmin auf dem Gerät (eigener Normalbereich, Zusammenhänge zwischen den Bereichen) und schreibt einmal am Tag eine Auswertung mit Studien */
 import { useState, useEffect } from '../lib/preact.js';
 import { liste, hole, setze, loesche, wert, setWert } from './store.js';
 import { heute, plus, wtag, abstand, minuten, ausMinuten, fmt } from './zeit.js';
-import { freiAm, summeProTag, stunden, sportart } from './plan.js';
+import { freiAm, summeProTag, sportart } from './plan.js';
 import { kiJson, worker, workerStand } from './ki.js';
 import { konto } from './konto.js';
 import { pmc, studien } from './quellen.js';
 import { garminAbgleich } from './garmin.js';
 
 /* Schlüssel: [Name, Einheit, Nachkommastellen, gut wenn höher (1) oder niedriger (-1), kurzer Name] */
-export const WERTE = { schlaf: ['Schlaf', 'Std.', 1, 1, 'Schlaf'], schlafnote: ['Schlafnote', 'von 100', 0, 1, 'Schlafnote'], hrv: ['Herzfrequenzvariabilität', 'ms', 0, 1, 'HRV'], ruhepuls: ['Ruhepuls', 'pro Min.', 0, -1, 'Ruhepuls'], bb: ['Body Battery', 'höchstens', 0, 1, 'Body Battery'], stress: ['Stress', 'von 100', 0, -1, 'Stress'], schritte: ['Schritte', '', 0, 0, 'Schritte'], tief: ['Tiefschlaf', 'Std.', 1, 1, 'Tiefschlaf'], rem: ['REM-Schlaf', 'Std.', 1, 1, 'REM-Schlaf'], energie: ['Energie', 'von 5', 0, 1, 'Energie'], muskel: ['Muskelkater', 'von 5', 0, -1, 'Muskelkater'] };
+export const WERTE = { schlaf: ['Schlaf', 'Std.', 1, 1, 'Schlaf'], schlafnote: ['Schlafnote', 'von 100', 0, 1, 'Schlafnote'], hrv: ['Herzfrequenzvariabilität', 'ms', 0, 1, 'HRV'], ruhepuls: ['Ruhepuls', 'pro Min.', 0, -1, 'Ruhepuls'], bb: ['Body Battery', 'höchstens', 0, 1, 'Body Battery'], stress: ['Stress', 'von 100', 0, -1, 'Stress'], schritte: ['Schritte', '', 0, 0, 'Schritte'], tief: ['Tiefschlaf', 'Std.', 1, 1, 'Tiefschlaf'], rem: ['REM-Schlaf', 'Std.', 1, 1, 'REM-Schlaf'] };
 const mittel = (l) => l.reduce((a, b) => a + b, 0) / l.length, z = (v, s = 0) => (+v).toLocaleString('de-DE', { maximumFractionDigits: s });
 export const mitte = (l) => { const s = [...l].sort((a, b) => a - b), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
 export const reihe = (k, n = 28) => Array.from({ length: n }, (_, i) => { const t = plus(heute(), i - n + 1), v = hole('tag', t)?.[k]; return [t, v > 0 ? v : null]; });
@@ -22,14 +22,14 @@ export function lage() {
   for (const [k, [n, e, s, gut, kurz]] of Object.entries(WERTE)) {
     const r = reihe(k, 30).filter((x) => x[1] !== null); if (!r.length) continue; const [tag, v] = r.at(-1); if (abstand(heute(), tag) > 2) continue;
     const vor = r.slice(0, -1).map((x) => x[1]); if (vor.length < 7) { o.push({ k, n, e, s, kurz, gut, tag, v }); continue; }
-    const m = mittel(vor), sd = Math.max(Math.sqrt(mittel(vor.map((x) => (x - m) ** 2))), Math.abs(m) * 0.02, e === 'von 5' ? 0.8 : 0), q = (v - m) / sd;
+    const m = mittel(vor), sd = Math.max(Math.sqrt(mittel(vor.map((x) => (x - m) ** 2))), Math.abs(m) * 0.02), q = (v - m) / sd;
     o.push({ k, n, e, s, kurz, gut, tag, v, m, sd, q, von: m - sd, bis: m + sd, stufe: Math.abs(q) < 1 ? 0 : Math.abs(q) < 2 ? 1 : 2, art: Math.abs(q) < 1 || !gut ? '' : q * gut > 0 ? 'gut' : 'schlecht' });
   }
   return o;
 }
 export const lageWort = (x) => (x.m === undefined ? 'noch zu wenig Tage' : !x.stufe ? 'normal für dich' : `${x.stufe > 1 ? 'deutlich' : 'etwas'} ${x.q > 0 ? 'höher' : 'niedriger'} als sonst`);
 export function form(l = lage()) {
-  const w = l.filter((x) => ['schlaf', 'schlafnote', 'hrv', 'ruhepuls', 'bb', 'stress', 'energie', 'muskel'].includes(x.k) && x.q !== undefined); if (w.length < 2) return null;
+  const w = l.filter((x) => ['schlaf', 'schlafnote', 'hrv', 'ruhepuls', 'bb', 'stress'].includes(x.k) && x.q !== undefined); if (w.length < 2) return null;
   const p = w.reduce((a, x) => a + (x.art === 'schlecht' ? x.stufe : x.art === 'gut' ? -x.stufe * 0.5 : 0), 0), wer = w.filter((x) => x.art === 'schlecht').map((x) => x.kurz);
   return p >= 3 ? { s: 2, t: 'Dein Körper braucht heute Ruhe', x: wer.join(', ') + ' schlechter als sonst' } : p >= 1.5 ? { s: 1, t: 'Heute eher locker', x: wer.join(', ') + ' schlechter als sonst' } : { s: 0, t: p <= -1.5 ? 'Du bist richtig gut erholt' : 'Du bist normal erholt', x: wer.length ? wer.join(', ') + ' etwas schlechter als sonst' : 'Alle Werte in deinem Bereich' };
 }
@@ -65,12 +65,12 @@ export function muster(kal) {
   return { l: l.sort((a, b) => a.p - b.p), n, tage: T.length };
 }
 
-/* ---------- Schlafenszeit für morgen: aus erster Stunde, eigenem Bus oder gewohnter Aufstehzeit ---------- */
+/* ---------- Schlafenszeit für morgen: aus der gewohnten Aufstehzeit, getrennt nach Schultagen und freien Tagen ---------- */
 export function schlafplan(kal) {
-  const jetzt = new Date(), t = jetzt.getHours() < 5 ? heute() : plus(heute(), 1), s = stunden(t, kal.untis, kal.fer).filter((x) => x.status !== 'entfall')[0], ziel = wert('schlafziel', 8.5), alle = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.auf);
-  const wach = alle.filter((x) => (wtag(x.tag || x.id) < 5 && !freiAm(kal.fer, x.id)) === !!s).map((x) => minuten(x.auf)), bus = s && (wert('bus', {}).fenster || []).filter((f) => f.tage?.includes(wtag(t))).flatMap((f) => (f.ziele || []).map((q) => minuten(q) - (f.weg || 5))).filter((m) => m < minuten(s.von) && m > minuten(s.von) - 120).sort((a, b) => b - a)[0];
-  const auf = s ? Math.min(...[bus !== undefined && bus - 50, minuten(s.von) - 100, wach.length > 4 && mitte(wach) + 15].filter((x) => x !== false && x > 0)) : wach.length > 3 ? mitte(wach) : null; if (!auf) return null;
-  const B = alle.map((x) => x.bett).filter(Boolean).map(nacht); return { tag: t, auf: ausMinuten(Math.round(auf / 5) * 5), bett: ausMinuten((Math.round((auf - ziel * 60 - 15) / 5) * 5 + 2880) % 1440), ziel, erste: s?.von || '', schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };
+  const jetzt = new Date(), t = jetzt.getHours() < 5 ? heute() : plus(heute(), 1), s = wtag(t) < 5 && !freiAm(kal.fer, t), ziel = wert('schlafziel', 8.5), alle = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.auf);
+  const wach = alle.filter((x) => (wtag(x.tag || x.id) < 5 && !freiAm(kal.fer, x.id)) === s).map((x) => minuten(x.auf));
+  const auf = wach.length > 3 ? mitte(wach) : null; if (!auf) return null;
+  const B = alle.map((x) => x.bett).filter(Boolean).map(nacht); return { tag: t, auf: ausMinuten(Math.round(auf / 5) * 5), bett: ausMinuten((Math.round((auf - ziel * 60 - 15) / 5) * 5 + 2880) % 1440), ziel, schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };
 }
 
 /* Sportart in den Suchen nach Studien */
@@ -94,7 +94,7 @@ const THEMEN = {
 const schlecht = (L, k) => { const x = L.find((y) => y.k === k); return x?.art === 'schlecht' ? x.stufe + 0.5 : 0; };
 export const berichte = () => liste('berichte').sort((a, b) => (a.id < b.id ? 1 : -1));
 function thema(L, p, M, kal) {
-  const E = { vor: [0, 1].some((i) => kal.tag(plus(heute(), i), { stunden: false }).some((e) => e.art === 'spiel')), nach: kal.tag(plus(heute(), -1), { stunden: false }).some((e) => e.art === 'spiel') }, sp = summeProTag('training'), s7 = (a) => { let s = 0; for (let i = a; i < a + 7; i++) s += sp[plus(heute(), -i)] || 0; return s; }; E.viel = s7(0) > 150 && s7(0) > ((s7(7) + s7(14) + s7(21)) / 3) * 1.5;
+  const E = { vor: false, nach: [0, -1].some((i) => (summeProTag('training')[plus(heute(), i)] || 0) >= 90) }, sp = summeProTag('training'), s7 = (a) => { let s = 0; for (let i = a; i < a + 7; i++) s += sp[plus(heute(), -i)] || 0; return s; }; E.viel = s7(0) > 150 && s7(0) > ((s7(7) + s7(14) + s7(21)) / 3) * 1.5;
   const B = berichte(), her = (k) => { const b = B.find((x) => x.thema === k && x.id !== heute()); return b ? abstand(heute(), b.id) : 60; };
   return Object.keys(THEMEN).map((k) => [k, her(k) < 6 ? -5 + her(k) / 10 : THEMEN[k][2](L, p, M, E) + Math.min(her(k), 60) / 40]).sort((a, b) => b[1] - a[1])[0][0];
 }
@@ -107,7 +107,7 @@ export async function studienZu(k) {
 /* Alles, was die KI über die Gesundheit wissen darf, als Text */
 export function gesundText(kal, L = lage(), M = muster(kal)) {
   const zeile = (d) => { const x = hole('tag', d); return x && Object.keys(WERTE).some((k) => x[k] > 0) ? `${fmt(d)}: ${Object.entries(WERTE).filter(([k]) => x[k] > 0).map(([k, w]) => `${w[4]} ${z(x[k], w[2])}`).join(', ')}${x.bett ? `, eingeschlafen ${x.bett}, wach ${x.auf || '?'}` : ''}` : ''; }, tr = liste('training').filter((x) => abstand(heute(), x.tag) < 10).sort((a, b) => (a.tag < b.tag ? 1 : -1)), p = schlafplan(kal);
-  return [L.length ? 'Werte im Vergleich zum eigenen Normalbereich: ' + L.map((x) => `${x.n} ${z(x.v, x.s)} ${x.e}${x.m !== undefined ? ` (Schnitt ${z(x.m, x.s)}, ${lageWort(x)})` : ''}`).join('; ') : 'Keine aktuellen Messwerte.', 'Letzte Nächte und Tage:\n' + Array.from({ length: 7 }, (_, i) => zeile(plus(heute(), -i))).filter(Boolean).join('\n'), tr.length ? 'Training: ' + tr.map((x) => `${fmt(x.tag)} ${x.art} ${x.min} Min.${x.km > 0 ? ` ${z(x.km, 1)} km` : ''}${x.puls ? ` Puls ${x.puls}` : ''}`).join('; ') : '', M.l.length ? 'Zusammenhänge in den eigenen Daten: ' + M.l.map((x) => `${x.t} (${x.na} gegen ${x.nb} Tage, ${x.sicher})`).join(' ') : '', p ? `Nächster Morgen: aufstehen etwa ${p.auf}${p.erste ? `, erste Stunde ${p.erste}` : ', frei'}. Für ${z(p.ziel, 1)} Stunden Schlaf wäre Zubettgehen um ${p.bett}.${p.schwankt ? ` Einschlafzeit schwankt um ${p.schwankt} Minuten.` : ''}` : ''].filter(Boolean).join('\n');
+  return [L.length ? 'Werte im Vergleich zum eigenen Normalbereich: ' + L.map((x) => `${x.n} ${z(x.v, x.s)} ${x.e}${x.m !== undefined ? ` (Schnitt ${z(x.m, x.s)}, ${lageWort(x)})` : ''}`).join('; ') : 'Keine aktuellen Messwerte.', 'Letzte Nächte und Tage:\n' + Array.from({ length: 7 }, (_, i) => zeile(plus(heute(), -i))).filter(Boolean).join('\n'), tr.length ? 'Training: ' + tr.map((x) => `${fmt(x.tag)} ${x.art} ${x.min} Min.${x.km > 0 ? ` ${z(x.km, 1)} km` : ''}${x.puls ? ` Puls ${x.puls}` : ''}`).join('; ') : '', M.l.length ? 'Zusammenhänge in den eigenen Daten: ' + M.l.map((x) => `${x.t} (${x.na} gegen ${x.nb} Tage, ${x.sicher})`).join(' ') : '', p ? `Nächster Morgen: aufstehen etwa ${p.auf}. Für ${z(p.ziel, 1)} Stunden Schlaf wäre Zubettgehen um ${p.bett}.${p.schwankt ? ` Einschlafzeit schwankt um ${p.schwankt} Minuten.` : ''}` : ''].filter(Boolean).join('\n');
 }
 export const REGEL = 'Keine Diagnosen, keine Medikamente, keine Nahrungsergänzung, keine Kalorien und kein Gewicht. Sind Werte über mehrere Tage auffällig oder gibt es Beschwerden, rate zu einem Gespräch mit Arzt, Eltern oder Trainer.';
 export async function schreibe(kal, schritt = () => {}) {

@@ -161,10 +161,10 @@ function plaetze(h, ganz, mehr = []) {
 }
 
 /* ---------- Gedächtnis: wer wo ist, wer bis wann wach ist und schläft, wann sich alle treffen. Nur auf dem Gerät ---------- */
-const ARTEN = Object.keys(FIGUR), ORTE = ['heute', 'schule', 'musik', 'sport', 'schach'], hier = () => location.hash.split('/')[1] || 'heute', STD = 36e5;
+const ARTEN = Object.keys(FIGUR), ORTE = ['schach', 'sport', 'fort1', 'fort2'], hier = () => location.hash.split('/')[1] || 'schach', STD = 36e5;
 let W = null; const sichere = () => { try { localStorage.setItem('twf.tiere', JSON.stringify(W)); } catch {} };
 /* Sie sind Langschläfer: höchstens eine Dreiviertelstunde wach, dann sieben bis zwölf Stunden Schlaf. seite: die eine Unterseite, auf der sie gerade sind. Sie laufen dem Nutzer nicht nach */
-const seite_ = () => location.hash.replace(/^#?\/?/, '').replace(/\/$/, '') || 'heute', versetze = (a, o) => { const z = W.f[a]; z.ort = o; z.platz = z.seite = null; };
+const seite_ = () => location.hash.replace(/^#?\/?/, '').replace(/\/$/, '') || 'schach', versetze = (a, o) => { const z = W.f[a]; z.ort = o; z.platz = z.seite = null; };
 const wecke = (a) => { const z = W.f[a]; z.wach = Date.now() + zw(0.3, 0.75) * STD; z.schlaf = z.wach + zw(7, 12) * STD; };
 /* Zufälliger Bereich, aber nie der, in dem schon die beiden anderen sind */
 const anderswo = (a) => eins(ORTE.filter((o) => o !== W.f[a].ort && !ARTEN.every((b) => b === a || ortVon(b) === o)));
@@ -372,7 +372,7 @@ function treffen() {
 
 /* ---------- Takt. Beim Lösen, Spielen und in geöffneten Sachen zeigen sie sich nicht ---------- */
 const tippt = () => !!document.activeElement?.matches('input,textarea,select'), fenster = () => !!document.querySelector('dialog[open]');
-const erlaubt = () => { const [, , u = '', r] = location.hash.split('/'); return da() && !r && !/puzzle|rush|partie$|training|workout|gehoer|werkzeug|vergleich|karten|ueben|klavier/.test(u) && !document.querySelector('.einstieg,main.start'); };
+const erlaubt = () => { const [, , u = '', r] = location.hash.split('/'); return da() && !r && !/puzzle|rush|partie$|ueben/.test(u) && !document.querySelector('main.start'); };
 let bereit = 0, gleich = 0, pruef = 0;
 function takt() {
   const jetzt = Date.now(); if (!erlaubt()) { if (F.length || document.querySelector('.mini')) raeume(); return; }

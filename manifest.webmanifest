@@ -1,14 +1,14 @@
 {
   "name": "Tagwerk",
   "short_name": "Tagwerk",
-  "description": "Dein Tag an einem Ort: Bus, Schule, Musik und Sport",
+  "description": "Schach und Gesundheit an einem Ort",
   "lang": "de",
   "id": "./",
-  "start_url": "./#/heute",
+  "start_url": "./#/schach",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ebe7df",
-  "theme_color": "#cde4f2",
+  "background_color": "#f8f6f2",
+  "theme_color": "#f8f6f2",
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
@@ -16,9 +16,7 @@
     { "src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Bus", "url": "./#/heute/bus" },
-    { "name": "Karten lernen", "url": "./#/schule/karten" },
-    { "name": "Üben", "url": "./#/musik/ueben" },
-    { "name": "Training", "url": "./#/sport/training" }
+    { "name": "Puzzles", "url": "./#/schach/puzzles" },
+    { "name": "Gesundheit", "url": "./#/sport" }
   ]
 }

@@ -4,7 +4,7 @@ import { liste, setze, loesche } from '../kern/store.js';
 import { konto, vorschlagSenden, vorschlagHolen, vorschlagWeg } from '../kern/konto.js';
 import { Anmeldung } from '../app.js';
 
-const ARTEN = ['Idee', 'Verbesserung', 'Fehler', 'Lob oder Kritik'], ORTE = ['Allgemein', 'Heute', 'Schule', 'Musik', 'Sport', 'Einstellungen'];
+const ARTEN = ['Idee', 'Verbesserung', 'Fehler', 'Lob oder Kritik'], ORTE = ['Allgemein', 'Schach', 'Gesundheit', 'Einstellungen'];
 const geraet = () => { const u = navigator.userAgent; return `${/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'anderes Gerät'}, ${innerWidth} × ${innerHeight}`; };
 /* Verschickt, was noch wartet. Wird auch beim Start versucht */
 export async function nachsenden() {
