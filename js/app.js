@@ -7,7 +7,7 @@ import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './ke
 import { workerStand } from './kern/ki.js';
 import { einladung, eingeladen } from './kern/gast.js';
 import Einstieg, { fertig } from './bereiche/einstieg.js';
-import { Assistent } from './assistent.js';
+import { Assistent, Frag } from './assistent.js';
 import { Suche, Neu } from './suche.js';
 import { wache } from './kern/erinnern.js';
 import { useUhr, halt, weiter } from './kern/stoppuhr.js';
@@ -55,16 +55,17 @@ function Pruefung({ zu }) {
 function Glocke() { useBericht(); const n = neue(), p = probleme().length; return html`<button type="button" class="glocke" aria-label=${p ? `Prüfung: ${p} ${p === 1 ? 'Problem' : 'Probleme'}` : 'Prüfung: alles in Ordnung'} onClick=${() => dialog('Prüfung', Pruefung)}><${Icon} n="bell" />${n > 0 ? html`<i class="neu">${n}</i>` : p > 0 ? html`<i></i>` : ''}</button>`; }
 
 /* ---------- Rahmen ---------- */
-export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
-export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
+export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b: b === 'gesund' ? 'sport' : b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
+export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + (b === 'gesund' ? 'sport' : b), p: { b, ...p } });
 globalThis.tagwerk.assistent = assistent;
 const Reiter = ({ b, l, u, name }) => {
   const r = useRef(); useLayoutEffect(() => { const e = r.current.querySelector('[aria-current]'); if (e) r.current.scrollLeft = e.offsetLeft - (r.current.clientWidth - e.offsetWidth) / 2; }, [b, u]);
   return html`<nav class="reiter" ref=${r} aria-label=${name}>${l.map(([k, t]) => html`<button type="button" key=${k} aria-current=${u === k ? 'page' : null} onClick=${() => gehe(b, k)}>${t}</button>`)}</nav>`;
 };
 const bName = (b, t) => wert('bereiche', { name: {} }).name?.[b] || t;
-/* Kopf eines Bereichs mit Reitern */
-export const Kopf = ({ b, titel, reiter, u, bild, children }) => { if (reiter) REITER[b] = reiter; const weg_ = wert('reiterAus', {})[b] || [], l = reiter?.filter(([k]) => !k || k === u || !weg_.includes(k)); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${l} u=${u} name=${titel} />`}</div></header>`; };
+/* Kopf eines Bereichs mit Reitern: [Seite, Name] oder [Seite, Name, [[Seite, Name], …]] für Seiten innerhalb eines Reiters. allein: diese Auswahl nicht zeigen */
+const fragt = (b, u) => (b === 'schach' && !u ? 'schach' : b === 'sport' && ['koerper', 'verlauf'].includes(u) ? 'gesund' : '');
+export const Kopf = ({ b, titel, reiter, u, bild, allein, children }) => { if (reiter) REITER[b] = reiter.flatMap(([k, t, s]) => s || [[k, t]]); const weg_ = wert('reiterAus', {})[b] || [], G = (reiter || []).map(([k, t, s]) => [t, (s || [[k, t]]).filter(([q]) => !q || q === u || !weg_.includes(q))]).filter((x) => x[1].length), da = G.find((x) => x[1].some(([q]) => q === u)), F = fragt(b, u); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${F || b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${G.map(([t, s]) => [s[0][0], t])} u=${da?.[1][0][0]} name=${titel} />`}</div></header>${F && html`<${Frag} b=${F} />`}${!allein && da?.[1].length > 1 && html`<div class="innen unterl"><${Segment} name="Seite" wert=${u} tun=${(k) => gehe(b, k)} optionen=${da[1]} /></div>`}`; };
 
 const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
 /* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */
@@ -85,5 +86,5 @@ function App() {
     <main class="haupt"><${Sicherung} key=${w.b}>${BEREICHE.some((x) => x[0] === w.b) && !fertig(w.b) ? html`<${Einstieg} b=${w.b} key=${'e' + w.b} />` : M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
 einladen();
-starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); });
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); setTimeout(() => import('./kern/tiere.js').then((m) => m.start()).catch(() => {}), 1500); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

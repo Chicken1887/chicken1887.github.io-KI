@@ -8,7 +8,7 @@ import { untisWahl } from './plan.js';
 import { eingeladen } from './gast.js';
 import { btv } from './btv.js';
 import { workerStand, workerRuf } from './ki.js';
-import { wetter, abfahrten, bfv, kalenderAbo, nachrichten } from './quellen.js';
+import { wetter, abfahrten, bfv, kalenderAbo, nachrichten, garmin } from './quellen.js';
 
 export const ZEITEN = ['02:00', '06:00', '10:00', '18:00'];
 export const letzte = () => { const j = Date.now(); return Math.max(...[-1, 0].flatMap((t) => ZEITEN.map((z) => +datum(plus(heute(), t), z))).filter((x) => x <= j)); };
@@ -45,6 +45,8 @@ export async function pruefen() {
   if (wert('btv', []).length && wert('sportart', 'Sport') === 'Tennis' && st.version >= 6 && an) arbeit.push(dienst('btv', 'Tennis beim BTV', async () => { const r = await btv(wert('btv', [])), l = r.spiele.at(-1); return l && l.tag < plus(heute(), -60) ? ['warn', 'Der Spielplan ist zu Ende. Verbinde die Gruppe der neuen Saison.'] : `${r.spiele.length} Spieltage`; }, ['sport', 'fussball']));
   if (/^(https|webcals?):/.test(un) && st.version && an) arbeit.push(dienst('ical', 'WebUntis-Kalender', async () => { await kalenderAbo(un); }, VERB, 'Prüfe die Adresse.'));
   if (st.version >= 2 && an) K.forEach((k) => arbeit.push(dienst('k' + k.id, `Kalender ${k.name}`, async () => { await kalenderAbo(k.url); }, VERB, 'Prüfe, ob der Link noch gilt.')));
+  if (st.garmin) { arbeit.push(dienst('garmin', 'Garmin', async () => { await garmin('/usersummary-service/v2/dailysummaries', { startDate: heute(), endDate: heute() }); }, VERB, 'Prüfe unter Garmin, ob dein Schlüssel noch gilt.'));
+    const bis = wert('garminBis', ''), n = bis ? abstand(bis) : 99; if (n < 22) neu('garminbis', 'Laufzeit deines Garmin-Schlüssels', n < 0 ? 'fehler' : 'warn', n < 0 ? 'Der Schlüssel ist abgelaufen. Erstelle bei Garmin einen neuen.' : `Der Schlüssel läuft in ${n} ${n === 1 ? 'Tag' : 'Tagen'} ab.`, VERB); }
   arbeit.push(dienst('news', 'Nachrichten', async () => { await nachrichten(); }, ['heute', 'news']));
   await Promise.allSettled(arbeit); const R = { fehler: 0, warn: 1, gut: 2, aus: 3 };
   Object.assign(bericht, { zeit: Date.now(), punkte: P.sort((a, b) => R[a.art] - R[b.art]), laeuft: false }); merke('twf.pruefung', { zeit: bericht.zeit, punkte: bericht.punkte }); melden();

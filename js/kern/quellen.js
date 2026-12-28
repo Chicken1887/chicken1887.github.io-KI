@@ -1,7 +1,7 @@
 /* Live-Daten aus dem Internet. Jede Quelle wird zwischengespeichert, regelmäßig und beim Zurückkehren zur Seite erneuert. */
 import { useState, useEffect, useRef } from '../lib/preact.js';
 import { cacheHole, cacheSetze } from './store.js';
-import { zugang } from './gast.js';
+import { zugang, garminKey, garminZugang } from './gast.js';
 import { workerStand, workerRuf, worker } from './ki.js';
 import { iso, uhr, datum, plus, heute, montag } from './zeit.js';
 
@@ -151,6 +151,15 @@ export async function studien(q, n = 8) {
     return { id: w.id, t: w.title, jahr: w.publication_year, au, quelle: q2, x: a.join(' '), zitiert: w.cited_by_count, doi: w.doi, frei: w.open_access?.oa_url, apa: `${nach.length > 20 ? nach.slice(0, 19).join(', ') + ', … ' + nach.at(-1) : nach.length > 1 ? nach.slice(0, -1).join(', ') + ' & ' + nach.at(-1) : nach[0] || 'o. V.'} (${w.publication_year}). ${w.title}.${q2 ? ` ${q2}` : ''}${b.volume ? `, ${b.volume}` : ''}${b.issue ? `(${b.issue})` : ''}${b.first_page ? `, ${b.first_page}${b.last_page && b.last_page !== b.first_page ? '–' + b.last_page : ''}` : ''}. ${w.doi || ''}`.trim() };
   });
 }
+/* Medizinische Studien aus Europe PMC, ohne Schlüssel. Gibt dieselbe Form zurück wie studien(). uebersicht: nur Arbeiten, die viele Studien zusammenfassen */
+const ohneTags = (t) => new DOMParser().parseFromString(String(t || '').replace(/<\/?(h4|p|br)[^>]*>/gi, ' '), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+export async function pmc(q, n = 8, uebersicht) {
+  const f = `(${q}) AND HAS_ABSTRACT:Y AND LANG:eng${uebersicht ? ' AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"review")' : ''}`, l = (await json(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=core&pageSize=${n}&query=${encodeURIComponent(f)}`)).resultList?.result || [];
+  return l.filter((w) => w.abstractText && w.title).map((w) => {
+    const T = ohneTags(w.title).replace(/\.$/, ''), au = (w.authorList?.author || []).map((a) => a.fullName || a.collectiveName).filter(Boolean), nach = (w.authorList?.author || []).map((a) => (a.lastName ? `${a.lastName}, ${(a.initials || '').split('').map((x) => x + '.').join(' ')}` : a.collectiveName)).filter(Boolean), j = w.journalInfo || {}, z = j.journal?.title?.split(' : ')[0], art = (w.pubTypeList?.pubType || []).join(' ').toLowerCase();
+    return { id: `${w.source}${w.id}`, t: T, jahr: +w.pubYear || '', au, quelle: z, x: ohneTags(w.abstractText), zitiert: w.citedByCount || 0, doi: w.doi && `https://doi.org/${w.doi}`, url: `https://europepmc.org/article/${w.source}/${w.id}`, frei: w.isOpenAccess === 'Y' && w.pmcid ? `https://europepmc.org/articles/${w.pmcid}` : '', typ: /meta-analysis/.test(art) ? 'Metaanalyse' : /systematic review/.test(art) ? 'Systematische Übersicht' : /review/.test(art) ? 'Übersicht' : /randomi/.test(art) ? 'Zufallsversuch' : 'Einzelstudie', apa: `${nach.length > 20 ? nach.slice(0, 19).join(', ') + ', … ' + nach.at(-1) : nach.length > 1 ? nach.slice(0, -1).join(', ') + ' & ' + nach.at(-1) : nach[0] || 'o. V.'} (${w.pubYear}). ${T}.${z ? ` ${z}` : ''}${j.volume ? `, ${j.volume}` : ''}${j.issue ? `(${j.issue})` : ''}${w.pageInfo ? `, ${w.pageInfo}` : ''}.${w.doi ? ` https://doi.org/${w.doi}` : ''}` };
+  });
+}
 export const uebersetze = async (t, von, nach) => { const j = await json(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t.slice(0, 480))}&langpair=${von}|${nach}`); if (+j.responseStatus !== 200) throw { msg: 'nicht erreichbar' }; return { t: j.responseData.translatedText, mehr: [...new Set((j.matches || []).map((m) => m.translation))].filter((x) => x && x !== j.responseData.translatedText).slice(0, 4) }; };
 
 /* ---------- Musik ---------- */
@@ -158,4 +167,8 @@ export const radio = async (q) => (await json(`https://de1.api.radio-browser.inf
 export const itunes = async (q) => (await json(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=DE&media=music&entity=song&limit=20`)).results.map((x) => ({ id: x.trackId, t: x.trackName, wer: x.artistName, alb: x.collectionName, bild: x.artworkUrl100, hoer: x.previewUrl, sek: x.trackTimeMillis / 1000 }));
 
 /* ---------- Garmin (persönlicher API-Schlüssel, liegt nur im Worker) ---------- */
-export const garmin = (pfad, p) => workerRuf('garmin', { pfad, p });
+/* Garmin mit dem eigenen Schlüssel. Er wird nur mitgeschickt, wenn es ihn gibt, den Zugang daraus merkt sich dieses Gerät */
+export async function garmin(pfad, p) {
+  const schluessel = garminKey(); if (!schluessel) throw { code: 'einrichten', msg: 'Trag zuerst deinen Garmin-Schlüssel ein.' };
+  return workerRuf('garmin', { pfad, p, schluessel, zugang: garminZugang() }, { beiKopf: (h) => h.get('X-Garmin') && garminZugang(h.get('X-Garmin')) });
+}

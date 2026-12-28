@@ -3,10 +3,10 @@
    Bei Änderungen auf zwei Geräten gewinnt pro Eintrag die neuere Fassung (u = Zeitpunkt der Änderung). */
 import { useState, useEffect } from '../lib/preact.js';
 import { konto, beiKonto, aenderungen, schreiben } from './konto.js';
-import { frei, MENGE } from './gast.js';
+import { frei, MENGE, garminKey } from './gast.js';
 
 /* Name: Anzahl der Dokumente, auf die eine Sammlung verteilt wird (Firestore erlaubt 1 MB pro Dokument) */
-const S = { ein: 1, aufgaben: 1, termine: 1, stunden: 1, faecher: 1, pruefungen: 1, karten: 12, stapel: 1, notizen: 8, noten: 1, lernzeit: 2, stuecke: 1, uebung: 2, lieder: 4, blaetter: 1, partien: 8, spiel: 1, wettkampf: 1, vorschlag: 1, training: 2, tag: 2, plan: 1, gewohnheit: 1, chat: 2, dateien: 0 };
+const S = { ein: 1, aufgaben: 1, termine: 1, stunden: 1, faecher: 1, pruefungen: 1, karten: 12, stapel: 1, notizen: 8, noten: 1, lernzeit: 2, stuecke: 1, uebung: 2, lieder: 4, blaetter: 1, partien: 8, puzzle: 1, spiel: 1, wettkampf: 1, vorschlag: 1, training: 2, tag: 2, berichte: 1, plan: 1, gewohnheit: 1, chat: 2, dateien: 0 };
 const VOR = 'tf-';
 const db = new Map();                 // 'sammlung' -> Map(id -> Eintrag)
 for (const k in S) db.set(k, new Map());
@@ -44,6 +44,8 @@ export const cacheWeg = (k) => tu('cache', (s) => s.delete(k)).catch(() => null)
 const MS = 'twf.abgleich';
 let ab = { wem: '', srv: '', stand: {}, offen: {} };
 try { ab = { ...ab, ...JSON.parse(localStorage.getItem(MS)) }; } catch {}
+/* Kommen Sammlungen dazu, einmal alles neu lesen: Vorher hat dieses Gerät ihre Dokumente übersprungen */
+const SAMML = Object.keys(S).length; if (ab.samml !== SAMML) { ab.srv = ''; ab.samml = SAMML; }
 const merkAb = () => { try { localStorage.setItem(MS, JSON.stringify(ab)); } catch {} };
 const kanal = 'BroadcastChannel' in self ? new BroadcastChannel('twf') : null;
 
@@ -84,9 +86,9 @@ export const geraetOk = () => idbOk;
 async function wechsel(k) {
   if (!k) return;                                  // abgemeldet: Daten räumt leeren() weg
   if (ab.wem && ab.wem !== k.uid) await leeren();
-  if (!ab.wem) { ab = { wem: k.uid, srv: '', stand: {}, offen: {} }; for (const [n, m] of db) for (const id of m.keys()) ab.offen[docVon(n, id)] = 1; merkAb(); }
+  if (!ab.wem) { ab = { wem: k.uid, srv: '', stand: {}, offen: {}, samml: SAMML }; for (const [n, m] of db) for (const id of m.keys()) ab.offen[docVon(n, id)] = 1; merkAb(); }
 }
-export async function leeren() { for (const m of db.values()) m.clear(); ab = { wem: '', srv: '', stand: {}, offen: {} }; merkAb(); zuSpeichern.clear(); await tu('docs', (s) => s.clear()).catch(() => {}); await tu('cache', (s) => s.delete(IDBKeyRange.bound('blatt:', 'blatt:\uffff'))).catch(() => {}); abgleich.alt = []; melden(); }
+export async function leeren() { garminKey(''); for (const m of db.values()) m.clear(); ab = { wem: '', srv: '', stand: {}, offen: {}, samml: SAMML }; merkAb(); zuSpeichern.clear(); await tu('docs', (s) => s.clear()).catch(() => {}); await tu('cache', (s) => s.delete(IDBKeyRange.bound('blatt:', 'blatt:\uffff'))).catch(() => {}); abgleich.alt = []; melden(); }
 export const offen = () => Object.keys(ab.offen).length;
 
 let abT = 0, laeuft = false, nochmal = false;
@@ -104,7 +106,6 @@ export async function abgleichen() {
       let neu = false;
       for (const d of l) {
         if (d.srv > ab.srv) ab.srv = d.srv;
-        if (d.id.startsWith('tf-')) continue;      // gehört zur Seite der Freunde
         if (!teile(d.id)) continue;      // Daten der anderen Seite, falls jemand beide mit demselben Konto benutzt
         if (ab.stand[d.id] === d.stand) continue;
         ab.stand[d.id] = d.stand; (ab.gr ||= {})[d.id] = d.json?.length || 0; let x = []; try { x = JSON.parse(d.json).i || []; } catch {}

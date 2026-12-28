@@ -1,10 +1,11 @@
 /* Der gemeinsame KI-Assistent: Gespräch, Recherche mit Quellen und Vorschläge, die man mit einem Tipp einträgt */
 import { html, Icon, Knopf, Text, Segment, toast, dialog, kopieren, waehlen, bildKlein, pdfText, useState, useRef, useEffect, cx, Leer } from './kern/ui.js';
-import { ki, kiJson, diktat, hoerZu, vorlesen } from './kern/ki.js';
-import { liste, setze, hole, wert, loesche, uid } from './kern/store.js';
+import { ki, kiJson, diktat, hoerZu, vorlesen, KI_WAHL, groqDa, worker } from './kern/ki.js';
+import { gesundText, REGEL } from './kern/gesund.js';
+import { liste, setze, hole, wert, setWert, loesche, uid } from './kern/store.js';
 import { heute, plus, fmt, lang, relativ, TAGE, wtag, uhr } from './kern/zeit.js';
 import { useKalender, fach, fachAus, summeProTag, dieseWoche } from './kern/plan.js';
-import { wikiSuche, wikiText, studien, nachrichten } from './kern/quellen.js';
+import { wikiSuche, wikiText, studien, pmc, nachrichten } from './kern/quellen.js';
 
 /* ---------- Was die KI über den Bereich wissen darf ---------- */
 export function kontext(b, kal) {
@@ -18,6 +19,7 @@ export function kontext(b, kal) {
   if (b === 'schule') z.push('Fächer: ' + liste('faecher').map((f) => f.name).join(', '), 'Kartenstapel: ' + liste('stapel').map((s) => s.t).join(', '));
   if (b === 'musik') { const st = liste('stuecke').filter((s) => s.status !== 'fertig'); z.push(`Instrument: ${wert('instrument', 'Klavier')}, ${wert('niveau', 'mittleres Niveau')}.`); if (st.length) z.push('Stücke: ' + st.map((s) => `${s.t}${s.wer ? ' von ' + s.wer : ''}, ${s.tempo || '?'} von ${s.zielTempo || '?'} bpm${s.stellen?.length ? ', offene Stellen: ' + s.stellen.filter((x) => !x.ok).map((x) => x.t).join(', ') : ''}${s.ziel ? ', Ziel bis ' + s.ziel : ''}`).join('; ')); z.push(`Geübt diese Woche: ${dieseWoche(summeProTag('uebung'))} Minuten.`); }
   if (b === 'schach') { const L = liste('partien').sort((a, c) => c.t - a.t).slice(0, 8); if (L.length) z.push('Letzte Schachpartien (mit Stockfish analysiert): ' + L.map((p) => `${p.er || 'eigene Eröffnung'}, ${p.ich === 'w' ? 'Weiß' : 'Schwarz'}, ${{ S: 'gewonnen', U: 'remis', N: 'verloren' }[p.erg]}, Genauigkeit ${p.acc[p.ich === 'w' ? 0 : 1]}`).join('; ')); }
+  if (b === 'gesund') z.push(wert('kiGesundheit', false) ? gesundText(kal) : 'Gesundheits- und Trainingsdaten sind für die KI nicht freigegeben. Freigeben kann der Nutzer sie unter Sport, Gesundheit, Verlauf.', 'Hauptsportart: ' + wert('sportart', 'Sport'), REGEL);
   if (b === 'sport') {
     if (wert('kiGesundheit', false)) { const tr = liste('training').sort((a, c) => (a.tag < c.tag ? 1 : -1)).slice(0, 14); z.push('Letzte Trainings: ' + tr.map((t) => `${t.tag} ${t.art} ${t.min} Min.${t.rpe ? ` Anstrengung ${t.rpe}/10` : ''}${t.km ? ` ${t.km} km` : ''}`).join('; ')); const g = liste('tag').sort((a, c) => (a.id < c.id ? 1 : -1)).slice(0, 7); if (g.length) z.push('Letzte Tage: ' + g.map((d) => `${d.id}: ${[d.schlaf && `Schlaf ${d.schlaf} h`, d.ruhepuls && `Ruhepuls ${d.ruhepuls}`, d.hrv && `HRV ${d.hrv}`, d.energie && `Energie ${d.energie}/5`, d.muskel && `Muskelkater ${d.muskel}/5`].filter(Boolean).join(', ')}`).join('; ')); } else z.push('Gesundheits- und Trainingsdaten sind für die KI nicht freigegeben.');
     z.push('Hauptsportart: ' + wert('sportart', 'Sport')); if (kal?.spiel.d) z.push('Nächste Spiele: ' + kal.spiel.d.spiele.filter((s) => s.tag >= heute()).slice(0, 4).map((s) => `${s.tag} ${s.zeit} ${s.heim} gegen ${s.gast} (${s.art})`).join('; '));
@@ -64,29 +66,31 @@ const Studie = ({ q }) => html`<div class="leser stapel"><h3>${q.t}</h3><p class
 export const zeigQuelle = (q) => dialog(q.art === 'studie' ? 'Studie' : q.t, q.art === 'studie' ? Studie : q.art === 'news' ? ({}) => html`<div class="leser"><${Text} t=${(q.voll || [q.x]).join('\n\n')} /><p class="leise klein">Quelle: tagesschau.de</p></div>` : Leser, { class: 'breitf', p: q.art === 'studie' ? { q } : { titel: q.t, s: q.s } });
 
 /* Recherche: KI wählt Suchbegriffe, die Seite holt Quellen, die KI antwortet nur daraus */
-export async function recherche(frage, { schritt = () => {}, beiText, signal } = {}) {
+export async function recherche(frage, { schritt = () => {}, beiText, signal, b, eigen } = {}) {
+  const G = b === 'gesund';      // Gesundheit: zuerst Übersichtsarbeiten aus der Medizin, dazu die eigenen Werte, wenn sie freigegeben sind
   schritt('Überlegt sich Suchbegriffe');
-  let p = { wiki: [frage], studien: [], news: false };
-  try { p = { ...p, ...(await kiJson(`Frage: ${frage}\n\nWelche Suchbegriffe führen zu guten Quellen? Form: {"wiki":["1 bis 3 kurze deutsche Wikipedia-Suchbegriffe"],"studien":["0 bis 2 englische Suchphrasen für wissenschaftliche Studien, leer wenn unnötig"],"news":true nur bei aktuellen Nachrichten}`, { form: (j) => Array.isArray(j.wiki), signal, max: 900 })).json }; } catch (e) { if (e.code === 'abgebrochen') throw e; }
+  let p = { wiki: [frage], studien: G ? [frage] : [], news: false };
+  try { p = { ...p, ...(await kiJson(`Frage: ${frage}\n\nWelche Suchbegriffe führen zu guten Quellen? Form: {"wiki":["1 bis 3 kurze deutsche Wikipedia-Suchbegriffe"],"studien":["${G ? '2 englische Suchphrasen für medizinische Studien, 2 bis 4 Wörter' : '0 bis 2 englische Suchphrasen für wissenschaftliche Studien, leer wenn unnötig'}"],"news":true nur bei aktuellen Nachrichten}`, { form: (j) => Array.isArray(j.wiki), signal, max: 900 })).json }; } catch (e) { if (e.code === 'abgebrochen') throw e; }
   schritt('Liest Quellen'); const Q = [];
   const w = await Promise.all((p.wiki || []).slice(0, 3).map((q) => wikiSuche(String(q), 3).catch(() => []))), da = new Set();
   for (const l of w) for (const a of l.slice(0, 2)) if (!da.has(a.t) && Q.length < 5) { da.add(a.t); Q.push({ art: 'wiki', ...a }); }
   await Promise.all(Q.map(async (q, i) => { const v = await wikiText(q.t, q.s, i < 2 ? 6500 : 2600).catch(() => null); q.voll = v?.extract || q.x; }));
-  for (const l of await Promise.all((p.studien || []).slice(0, 2).map((q) => studien(String(q), 3).catch(() => [])))) for (const s of l) if (Q.length < 9 && !da.has(s.id)) { da.add(s.id); Q.push({ art: 'studie', ...s, voll: s.x.slice(0, 1800) }); }
+  for (const l of await Promise.all((p.studien || []).slice(0, 2).map((q) => (G ? pmc(String(q).replace(/[():"]/g, ' '), 4, true).then((l) => (l.length ? l : Promise.reject())) : Promise.reject()).catch(() => studien(String(q), 3)).catch(() => [])))) for (const s of l) if (Q.length < 9 && !da.has(s.id)) { da.add(s.id); Q.push({ art: 'studie', ...s, voll: s.x.slice(0, 1800) }); }
   if (p.news) { const wo = frage.toLowerCase().split(/\W+/).filter((x) => x.length > 4), n = await nachrichten().catch(() => []); for (const a of n.filter((x) => wo.some((y) => (x.t + x.x).toLowerCase().includes(y))).slice(0, 3)) Q.push({ art: 'news', t: a.t, x: a.x, voll: (a.art || [a.x]).join('\n').slice(0, 2500) }); }
   if (!Q.length) throw { msg: 'Dazu habe ich keine Quellen gefunden.' };
   schritt('Schreibt die Antwort');
-  const a = await ki(`Beantworte die Frage nur mit den Quellen. Setze hinter jede Aussage die Nummer der Quelle in eckigen Klammern, zum Beispiel [2]. Wenn die Quellen etwas nicht hergeben, sag das.\n\nFrage: ${frage}\n\n${Q.map((q, i) => `[${i + 1}] ${q.t}${q.jahr ? ` (${q.jahr})` : ''}\n${q.voll}`).join('\n\n')}`, { system: 'Du bist ein sorgfältiger Rechercheassistent für einen Schüler. Deutsch, gegliedert, ohne LaTeX.', stufe: 'stark', beiText, signal });
+  const a = await ki(`Beantworte die Frage nur mit den Quellen. Setze hinter jede Aussage die Nummer der Quelle in eckigen Klammern, zum Beispiel [2]. Wenn die Quellen etwas nicht hergeben, sag das.${eigen ? ' Beziehe die Antwort am Ende in 2 bis 3 Sätzen auf die eigenen Daten.' : ''}\n\nFrage: ${frage}\n\n${eigen ? `Eigene Daten des Nutzers:\n${eigen}\n\n` : ''}${Q.map((q, i) => `[${i + 1}] ${q.t}${q.jahr ? ` (${q.jahr})` : ''}\n${q.voll}`).join('\n\n')}`, { system: 'Du bist ein sorgfältiger Rechercheassistent für einen Schüler. Deutsch, gegliedert, ohne LaTeX.' + (G ? ' ' + REGEL : ''), stufe: 'stark', beiText, signal, privat: !!eigen });
   return { ...a, quellen: Q.map(({ voll, ...q }) => (q.art === 'news' ? { ...q, voll } : q)) };
 }
-export const Quellen = ({ l }) => html`<div class="vorschlaege">${l.map((q, i) => html`<button type="button" class="chip" key=${i} onClick=${() => zeigQuelle(q)}><b>${i + 1}</b>${q.t.slice(0, 44)}${q.t.length > 44 ? '…' : ''}</button>`)}</div>`;
+export const Quellen = ({ l }) => html`<div class="vorschlaege">${l.map((q, i) => (!q.art ? /^https:/.test(q.url) && html`<a class="chip" key=${i} href=${q.url} target="_blank" rel="noopener"><b>${i + 1}</b>${String(q.t).slice(0, 44)}<${Icon} n="external-link" g=${13} /></a>` : html`<button type="button" class="chip" key=${i} onClick=${() => zeigQuelle(q)}><b>${i + 1}</b>${q.t.slice(0, 44)}${q.t.length > 44 ? '…' : ''}</button>`))}</div>`;
 
-/* ---------- KI-Hilfe an einer Stelle im Bereich ---------- */
-export const KiVon = ({ a, text }) => html`<div class="wer reihe leise klein"><span>${a.anbieter ? `${a.anbieter}, ${a.modell}` : ''}</span>${text && html`<button type="button" onClick=${() => kopieren(text)} aria-label="Antwort kopieren"><${Icon} n="copy" g=${16} /></button><button type="button" onClick=${() => vorlesen(text)} aria-label="Vorlesen"><${Icon} n="volume-2" g=${16} /></button>`}</div>`;
+/* ---------- KI-Hilfe an einer Stelle im Bereich. Im Schach kommen die geprüften Grundlagen dazu ---------- */
+const hier = () => (location.hash.split('/')[1] === 'schach' ? { bereich: 'schach' } : {});
+export const KiVon = ({ a, text }) => html`${a.quellen?.length > 0 && html`<${Quellen} l=${a.quellen} />`}<div class="wer reihe leise klein"><span>${a.anbieter ? `${a.anbieter}, ${a.modell}` : ''}</span>${text && html`<button type="button" onClick=${() => kopieren(text)} aria-label="Antwort kopieren"><${Icon} n="copy" g=${16} /></button><button type="button" onClick=${() => vorlesen(text)} aria-label="Vorlesen"><${Icon} n="volume-2" g=${16} /></button>`}</div>`;
 export function KiHilfe({ knopf, frage, o = {}, nach, i = 'sparkles', art = 'klein', pruefe }) {
   const [a, s] = useState(null), [l, sl] = useState(false), c = useRef();
   useEffect(() => () => c.current?.abort(), []);
-  const los = async () => { const w = pruefe?.(); if (w) return toast(w, { art: 'warn' }); c.current?.abort(); c.current = new AbortController(); sl(true); s({ text: '' }); try { s(await ki(await frage(), { ...o, frisch: !!a, signal: c.current.signal, beiText: (t) => s({ text: t }) })); } catch (e) { s(null); if (e.code !== 'abgebrochen') toast(e.msg || 'Das hat nicht geklappt.', { art: 'warn' }); } sl(false); };
+  const los = async () => { const w = pruefe?.(); if (w) return toast(w, { art: 'warn' }); c.current?.abort(); c.current = new AbortController(); sl(true); s({ text: '' }); try { s(await ki(await frage(), { ...(o.warm > 0.5 ? {} : hier()), ...o, frisch: !!a, signal: c.current.signal, beiText: (t) => s({ text: t }) })); } catch (e) { s(null); if (e.code !== 'abgebrochen') toast(e.msg || 'Das hat nicht geklappt.', { art: 'warn' }); } sl(false); };
   const v = a && aktionen(a.text);
   return html`<div class="stapel"><div class="reihe"><${Knopf} i=${i} art=${art} disabled=${l} onClick=${los}>${l ? 'Denkt nach …' : a ? 'Noch einmal' : knopf}<//>${l && html`<${Knopf} art="klein still" i="x" onClick=${() => c.current?.abort()}>Stopp<//>`}</div>${a?.text && html`<div class="kikasten"><${Text} t=${v.text} />${v.l.map((x, k) => html`<${AktionsZeile} key=${k} a=${x} />`)}<${KiVon} a=${a} text=${v.text} />${!l && nach?.(a.text)}</div>`}</div>`;
 }
@@ -97,19 +101,28 @@ const START = {
   schule: ['Erstelle einen Lernplan für die nächste Prüfung', 'Erklär mir etwas aus dem Unterricht', 'Mach mir 10 Karteikarten zu einem Thema', 'Was sollte ich heute lernen?'],
   musik: ['Mach mir einen Übeplan für 30 Minuten', 'Erklär mir die Quintfallsequenz', 'Wie werde ich bei schweren Stellen schneller?', 'Schlag mir ein Stück vor, das zu mir passt'],
   sport: ['Plane meine Trainingswoche', 'Aufwärmprogramm für meine Sportart, 12 Minuten', 'Wie beuge ich Verletzungen am Sprunggelenk vor?', 'Was tun am Tag nach einer harten Einheit?'],
+  schach: ['Woran verliere ich meistens?', 'Welche Eröffnung passt zu mir?', 'Erklär mir die Idee der Italienischen Partie'],
+  gesund: ['Wie erhole ich mich am besten?', 'Was hilft nachweislich beim Einschlafen?', 'Was sagt meine HRV aus?'],
 };
-export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat' }) {
+/* Die Fragezeile unter dem Kopf, nur bei Schach und Gesundheit */
+export function Frag({ b }) {
+  const [t, s] = useState(''), platz = b === 'schach' ? 'Frag zu deinen Partien' : 'Frag zu deinen Werten', los = (text) => globalThis.tagwerk.assistent(b, { text, los: true });
+  return html`<div class="innen fragz"><form class="frag" onSubmit=${(e) => { e.preventDefault(); if (!t.trim()) return; los(t.trim()); s(''); }}><${Icon} n="sparkles" g=${20} /><input aria-label=${platz} placeholder=${platz} enterkeyhint="send" value=${t} onInput=${(e) => s(e.target.value)} />${t.trim() && html`<button class="knopf nur haupt-k" aria-label="Fragen"><${Icon} n="send" g=${18} /></button>`}</form><div class="ideen">${START[b].map((x) => html`<button type="button" class="chip" key=${x} onClick=${() => los(x)}>${x}</button>`)}</div></div>`;
+}
+/* Welche KI antwortet zuerst? Dieselbe Einstellung wie unter Einstellungen, Allgemein */
+const Wer = () => { const w = wert('kiVorzug', 'auto'); return html`<div class="reihe wera"><label class="chip"><${Icon} n="sparkles" g=${15} />KI<select aria-label="Welche KI zuerst?" onChange=${(e) => { setWert('kiVorzug', e.target.value); if (e.target.value === 'groq' && worker.stand?.version && !groqDa()) toast('Groq ist auf dem Server noch nicht freigeschaltet. Bis dahin antwortet Cloudflare.', { ms: 6000 }); }}>${KI_WAHL.map(([k, n]) => html`<option value=${k} selected=${w === k}>${n.split(':')[0]}</option>`)}</select></label></div>`; };
+export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat', los: sofort }) {
   const b = START[b0] ? b0 : 'heute', kal = useKalender(), [c, sc] = useState({ id: uid(), m: [] }), [e, se] = useState(text), [l, sl] = useState(''), [modus, sm] = useState(m0), [an, san] = useState([]), [rec, sr] = useState(null), [alte, salt] = useState(false), ctl = useRef(), ende = useRef();
   useEffect(() => { ende.current?.scrollIntoView({ block: 'end' }); }, [c.m.length, l]);
-  useEffect(() => () => ctl.current?.abort(), []);
+  useEffect(() => { if (sofort && text) los(text); return () => ctl.current?.abort(); }, []);
   const merk = (x) => { sc(x); setze('chat', { id: x.id, b, titel: x.m[0]?.t.slice(0, 60), m: x.m.slice(-30) }); const a = liste('chat').sort((p, q) => q.u - p.u); a.slice(25).forEach((y) => loesche('chat', y.id)); };
   const los = async (t = e.trim()) => {
     if ((!t && !an.length) || l) return; const bild = an.filter((x) => x.url).map((x) => x.url), dt = an.filter((x) => x.text).map((x) => `Datei „${x.n}“:\n${x.text.slice(0, 40000)}`).join('\n\n');
     const n = { ...c, m: [...c.m, { r: 'user', t: t || 'Sieh dir das an.', d: an.map((x) => x.n), dt: dt.slice(0, 12000) }] }; sc(n); se(''); san([]); ctl.current = new AbortController(); const sig = ctl.current.signal, live = (x) => sc({ ...n, m: [...n.m, { r: 'ki', t: x, live: 1 }] });
     try {
-      let a;
-      if (modus === 'recherche') a = await recherche(t, { schritt: sl, beiText: live, signal: sig });
-      else { sl('Denkt nach'); const v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + x.t })); a = await ki(v, { system: REGELN + '\n\nStand:\n' + kontext(b, kal), stufe: 'stark', bilder: bild, beiText: live, signal: sig, frisch: true, kurz: `Antworte einem Schüler auf Deutsch, klar und knapp, Formeln in Unicode. ${t}` }); }
+      let a; const G = b === 'gesund', frei = G && wert('kiGesundheit', false), W = G ? { bereich: 'sport' } : b === 'schach' ? { bereich: 'schach' } : {};      // Gesundheitswerte gehen nur an Cloudflare und Groq
+      if (modus === 'recherche') a = await recherche(t, { schritt: sl, beiText: live, signal: sig, b, eigen: frei ? gesundText(kal) : '' });
+      else { sl('Denkt nach'); const v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + x.t })); a = await ki(v, { ...W, privat: frei, system: REGELN + '\n\nStand:\n' + kontext(b, kal), stufe: 'stark', bilder: bild, beiText: live, signal: sig, frisch: true, kurz: `Antworte einem Schüler auf Deutsch, klar und knapp, Formeln in Unicode. ${t}` }); }
       merk({ ...n, m: [...n.m, { r: 'ki', t: a.text, wer: `${a.anbieter}, ${a.modell}`, q: a.quellen }] });
     } catch (x) { sc(c); se(t); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
     sl('');
@@ -127,6 +140,6 @@ export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat' }) {
       ${c.m.map((m, i) => { if (m.r === 'user') return html`<div class="ich" key=${i}><span class="pre">${m.t}</span>${m.d?.length > 0 && html`<div class="klein leise">${m.d.join(', ')}</div>`}</div>`; const v = aktionen(m.t); return html`<div class="sie" key=${i}><${Text} t=${v.text} />${m.q && html`<${Quellen} l=${m.q} />`}${!m.live && v.l.length > 0 && html`<div class="kikasten">${v.l.map((x, k) => html`<${AktionsZeile} key=${k} a=${x} />`)}</div>`}${!m.live && html`<div class="wer"><span>${m.wer}</span><button type="button" onClick=${() => kopieren(v.text)}><${Icon} n="copy" g=${15} />Kopieren</button><button type="button" onClick=${() => vorlesen(v.text)}><${Icon} n="volume-2" g=${15} />Vorlesen</button><button type="button" onClick=${() => { setze('notizen', { t: c.m[i - 1]?.t.slice(0, 80) || 'KI-Antwort', x: v.text }); toast('Als Notiz gespeichert'); }}><${Icon} n="notebook-pen" g=${15} />Notiz</button></div>`}</div>`; })}
       ${l && html`<p class="leise tipptipp">${l} <span>·</span><span>·</span><span>·</span></p>`}<div ref=${ende}></div></div>
     <div><div class="vorschlaege">${an.map((x, i) => html`<button type="button" class="chip" onClick=${() => san(an.filter((_, k) => k !== i))}>${x.n}<${Icon} n="x" g=${14} /></button>`)}</div>
-    <form class="eingabe" onSubmit=${(x) => { x.preventDefault(); los(); }}><${Knopf} i="paperclip" aria-label="Foto, PDF oder Text anhängen" onClick=${async () => dazu(await waehlen('image/*,application/pdf,.txt,.md,.csv', true))} /><textarea aria-label="Nachricht" placeholder=${modus === 'recherche' ? 'Dein Thema' : 'Deine Frage'} value=${e} onInput=${(x) => { se(x.target.value); x.target.style.height = '48px'; x.target.style.height = Math.min(180, x.target.scrollHeight) + 'px'; }} onKeyDown=${(x) => { if (x.key === 'Enter' && !x.shiftKey && matchMedia('(pointer:fine)').matches) { x.preventDefault(); los(); } }}></textarea><${Knopf} i=${rec ? 'square' : 'mic'} art=${rec ? 'rot' : ''} aria-label=${rec ? 'Aufnahme beenden' : 'Sprechen'} onClick=${sprich} />${l ? html`<${Knopf} i="square" art="rot" aria-label="Stopp" onClick=${() => ctl.current?.abort()} />` : html`<button class="knopf nur haupt-k" aria-label="Senden"><${Icon} n="send" g=${20} /></button>`}</form></div>`;
+    <${Wer} /><form class="eingabe" onSubmit=${(x) => { x.preventDefault(); los(); }}><${Knopf} i="paperclip" aria-label="Foto, PDF oder Text anhängen" onClick=${async () => dazu(await waehlen('image/*,application/pdf,.txt,.md,.csv', true))} /><textarea aria-label="Nachricht" placeholder=${modus === 'recherche' ? 'Dein Thema' : 'Deine Frage'} value=${e} onInput=${(x) => { se(x.target.value); x.target.style.height = '48px'; x.target.style.height = Math.min(180, x.target.scrollHeight) + 'px'; }} onKeyDown=${(x) => { if (x.key === 'Enter' && !x.shiftKey && matchMedia('(pointer:fine)').matches) { x.preventDefault(); los(); } }}></textarea><${Knopf} i=${rec ? 'square' : 'mic'} art=${rec ? 'rot' : ''} aria-label=${rec ? 'Aufnahme beenden' : 'Sprechen'} onClick=${sprich} />${l ? html`<${Knopf} i="square" art="rot" aria-label="Stopp" onClick=${() => ctl.current?.abort()} />` : html`<button class="knopf nur haupt-k" aria-label="Senden"><${Icon} n="send" g=${20} /></button>`}</form></div>`;
 }
 export { hole, TAGE, wtag };
