@@ -7,7 +7,7 @@ import { zeigQuelle } from './assistent.js';
 
 const W = [
   ['partien', 'chess-knight', (x) => [x.ich === 'w' ? x.b?.n : x.w?.n, x.er], (x) => `Partie, ${fmt(iso(new Date(x.t < 1e12 ? x.t * 1000 : x.t)))}`, (x) => ['schach', 'partie', x.id]],
-  ['berichte', 'heart-pulse', (x) => [x.titel, x.name, x.befund], (x) => `Auswertung, ${fmt(x.id)}`, () => ['sport']],
+  ['berichte', 'heart-pulse', (x) => [x.titel, x.name, x.befund], (x) => (x.monat ? 'Zusammenfassung' : `Auswertung, ${fmt(x.id)}`), () => ['sport', 'koerper']],
 ];
 export function Suche({ zu }) {
   const [q, s] = useState(''), [w, sw] = useState(null), r = useRef(); useEffect(() => { r.current?.focus(); }, []);

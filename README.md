@@ -19,8 +19,8 @@ https://chicken1887.github.io/chicken1887.github.io-KI/
 
 ## Schach, Gesundheit, Figuren
 
-- Schach mit Puzzles (`js/bereiche/schach.js`, `puzzle.js`, `js/kern/schach.js`, `puzzle.js`) ist gleich wie auf der persönlichen Seite und lässt sich von dort kopieren.
-- Gesundheit (`js/bereiche/sport.js`, `gesundheit.js`, `js/kern/gesund.js`, Adresse `#/sport`) rechnet auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`).
+- Schach mit Puzzles und Statistik (`js/bereiche/schach.js`, `schachstatistik.js`, `puzzle.js`, `js/kern/schach.js`, `schachzahlen.js`, `puzzle.js`) und `js/kern/pdf.js` sind gleich wie auf der persönlichen Seite und lassen sich von dort kopieren.
+- Gesundheit (`js/bereiche/sport.js`, `gesundheit.js`, `js/kern/gesund.js`, Adresse `#/sport`) rechnet auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`). Die Auswertung des Tages startet der Nutzer selbst, ältere liegen unter Verlauf, Monate vor dem letzten werden zu einem Eintrag `monat-JJJJ-MM` zusammengefasst.
 - Garmin: Jeder trägt unter Einstellungen, Verbindungen seinen eigenen Schlüssel ein. Er liegt nur auf dem Gerät (`twf.garmin`), der Worker benutzt ihn für diese eine Anfrage und speichert ihn nicht. Der Schlüssel der persönlichen Seite ist für Eingeladene gesperrt.
 - Eule, Schneemann und Katze (`js/kern/tiere.js`, `figuren.js`) sind Zierde: klein, meist schlafend, ohne Zuhause, abschaltbar unter Einstellungen, Darstellung.
 
