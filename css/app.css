@@ -327,7 +327,7 @@ dialog.vollbild{max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;m
 .ichfest{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;width:100%;text-align:left;border:1.5px solid color-mix(in srgb,var(--tinte) 22%,transparent);border-radius:18px;padding:14px 16px}.ichfest>span,.ichfest>span>span{display:block;overflow-wrap:anywhere}.ichfest>span>span{color:var(--leise)}.ichfest small{display:block;color:var(--leise);margin-top:6px}.ichq{flex:1;min-width:0;text-align:left;min-height:44px}.ichq b,.ichq small{display:block;overflow-wrap:anywhere}.ichq small{color:var(--leise)}.ichtext{white-space:pre-wrap;overflow-wrap:anywhere}
 .energie{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.energie button{min-height:44px;display:grid;align-items:center}.energie i{display:block;height:12px;border-radius:6px;background:var(--rand)}.energie .an i{background:var(--a)}
 .wtage{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.wtage .chip{padding:0;justify-content:center}.ich .kikasten .chip:not([aria-pressed=true]){background:var(--fl)}.ich .kikasten input{background:var(--fl)}
-/* Auswahl zwischen Edu-KI und Claude Pro */
+/* Auswahl mit zwei Knöpfen */
 .proopt{display:flex;gap:12px;align-items:flex-start;width:100%;min-height:52px;padding:11px 14px;text-align:left;border-radius:14px;background:var(--fl2);border:1.5px solid transparent}.proopt[aria-checked=true]{border-color:var(--tinte)}.proopt i{flex:none;width:20px;height:20px;margin-top:2px;border-radius:50%;border:1.5px solid var(--leise)}.proopt[aria-checked=true] i{border:6px solid var(--tinte)}.proopt b{font-weight:600}.proopt small{display:block;color:var(--leise);font-size:14px}
 
 /* ---------- Auswählen und löschen ---------- */
